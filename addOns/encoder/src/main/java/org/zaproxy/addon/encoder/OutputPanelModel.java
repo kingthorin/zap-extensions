@@ -19,10 +19,22 @@
  */
 package org.zaproxy.addon.encoder;
 
-public class OutputPanelModel {
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * An output panel: its processor, name, and the {@link OutputSettings} it owns. Settings are
+ * persisted inside the panel's own element, so they always stay with their panel.
+ *
+ * <p>Deliberately without {@code equals}/{@code hashCode}: panels are tracked by identity, so two
+ * panels with the same name and processor remain distinct.
+ */
+public class OutputPanelModel implements OutputSettings {
 
     private String name;
     private String processorId;
+    private final Map<String, String> settings = new LinkedHashMap<>();
 
     public String getProcessorId() {
         return processorId;
@@ -38,5 +50,45 @@ public class OutputPanelModel {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    @Override
+    public synchronized String getString(String key, String defaultValue) {
+        String value = settings.get(key);
+        return value != null ? value : defaultValue;
+    }
+
+    @Override
+    public synchronized boolean getBoolean(String key, boolean defaultValue) {
+        String value = settings.get(key);
+        return value != null ? Boolean.parseBoolean(value) : defaultValue;
+    }
+
+    @Override
+    public synchronized void set(String key, String value) {
+        if (value == null) {
+            settings.remove(key);
+        } else {
+            settings.put(key, value);
+        }
+    }
+
+    /** Returns a copy of the settings. */
+    synchronized Map<String, String> getSettings() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(settings));
+    }
+
+    synchronized void setSettings(Map<String, String> newSettings) {
+        settings.clear();
+        newSettings.forEach(this::set);
+    }
+
+    /** Returns an independent copy, with the same identity and settings. */
+    OutputPanelModel copy() {
+        OutputPanelModel copy = new OutputPanelModel();
+        copy.name = name;
+        copy.processorId = processorId;
+        copy.setSettings(getSettings());
+        return copy;
     }
 }

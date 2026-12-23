@@ -21,9 +21,7 @@ package org.zaproxy.addon.encoder.processors.predefined;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import org.parosproxy.paros.control.Control;
-import org.zaproxy.addon.encoder.EncodeDecodeOptions;
-import org.zaproxy.addon.encoder.ExtensionEncoder;
+import org.zaproxy.addon.encoder.OutputSettings;
 
 public class HashProcessor extends DefaultEncodeDecodeProcessor {
 
@@ -35,13 +33,14 @@ public class HashProcessor extends DefaultEncodeDecodeProcessor {
 
     @Override
     protected String processInternal(String value) throws NoSuchAlgorithmException {
-        EncodeDecodeOptions encDecOpts =
-                Control.getSingleton()
-                        .getExtensionLoader()
-                        .getExtension(ExtensionEncoder.class)
-                        .getOptions();
+        return processInternal(value, null);
+    }
+
+    @Override
+    protected String processInternal(String value, OutputSettings settings)
+            throws NoSuchAlgorithmException {
         String output = HexStringEncoder.getHexString(getHash(value.getBytes()));
-        return encDecOpts.isHashersLowerCase() ? output.toLowerCase() : output;
+        return PredefinedSettings.hashersLowerCase(settings) ? output.toLowerCase() : output;
     }
 
     private byte[] getHash(byte[] buf) throws NoSuchAlgorithmException {

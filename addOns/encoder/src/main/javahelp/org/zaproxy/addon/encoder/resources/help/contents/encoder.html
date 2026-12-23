@@ -24,6 +24,20 @@ The other fields will be updated dynamically if you change the text<br/>
 The boundary between the input text area and the output panels can be dragged to resize the areas.
 This position is saved together with your tab layout when you close the dialog.
 
+<H3>Output Panel Toolbars</H3>
+Some output panels have their own toolbar above the output, for example the Base64 panels (charset and break lines)
+and the hash panels (lower case output). The settings in a toolbar apply to that output panel only,
+even if other panels use the same processor, and are saved with your tab layout.<br/>
+<ul>
+  <li>Until you change a control in a panel's toolbar, the panel uses the value from the
+  <a href="options.html">options</a>. If you change the option, those panels follow it.</li>
+  <li>Once you change a control, the panel keeps its own value, even if it is the same as the option at that time.
+  Later changes to the option do not affect that panel.</li>
+  <li>There is no way to revert a single panel to the option, other than removing it and adding a new output panel.
+  Reset restores all tabs and panels to their default state, which removes all of these panel settings.</li>
+</ul>
+Other add-ons can add toolbars to output panels.
+
 <H2>Toolbar</H2>
 
 <ul>

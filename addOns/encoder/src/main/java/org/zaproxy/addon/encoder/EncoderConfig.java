@@ -25,8 +25,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.commons.configuration.ConfigurationException;
+import org.apache.commons.configuration.ConversionException;
 import org.apache.commons.configuration.HierarchicalConfiguration;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -46,12 +49,12 @@ public class EncoderConfig {
     private static final String OUTPUT_PANEL_PATH = OUTPUT_PANELS_KEY + "." + OUTPUT_PANEL_KEY;
     private static final String OUTPUT_PANEL_NAME_KEY = "name";
     private static final String OUTPUT_PANEL_SCRIPT_KEY = "processorId";
+    private static final String SETTING_PATH = "settings.setting";
+    private static final String SETTING_KEY_KEY = "key";
+    private static final String SETTING_VALUE_KEY = "value";
     private static final String CONFIG_BASE = "addOnData/encoder/config/";
     private static final String CONFIG_FILE = CONFIG_BASE + "encoder-config.xml";
-    private static final String DEFAULT_CONFIG_FILE_NAME = "encoder-default.xml";
-    private static final String DEFAULT_CONFIG_FILE = CONFIG_BASE + DEFAULT_CONFIG_FILE_NAME;
-    private static final String DEFAULT_BUNDLED_CONFIG_FILE =
-            "resources/" + DEFAULT_CONFIG_FILE_NAME;
+    private static final String DEFAULT_BUNDLED_CONFIG_FILE = "resources/encoder-default.xml";
 
     private static final String DIVIDER_LOCATION_KEY = "dividerLocation";
 
@@ -67,26 +70,19 @@ public class EncoderConfig {
         return loadConfig(config);
     }
 
+    /**
+     * Loads the bundled defaults, never a copy on disk, so a reset always restores the shipped
+     * state.
+     */
     public static Data loadDefaultConfig() throws ConfigurationException, IOException {
-        Path defaultConfig = getConfigPath(DEFAULT_CONFIG_FILE);
-        if (Files.notExists(defaultConfig)) {
-            Files.createDirectories(defaultConfig.getParent());
-            try (InputStream in =
-                    EncoderConfig.class.getResourceAsStream(DEFAULT_BUNDLED_CONFIG_FILE)) {
-                Files.copy(in, defaultConfig);
-            } catch (IOException e) {
-                LOGGER.warn("Failed to create the default configuration file.", e);
-
-                try (InputStream in =
-                        EncoderConfig.class.getResourceAsStream(DEFAULT_BUNDLED_CONFIG_FILE)) {
-                    return loadConfig(new ZapXmlConfiguration(in));
-                } catch (IOException e1) {
-                    LOGGER.error("Failed to load the default bundled configuration file.", e1);
-                }
-                return new Data();
+        try (InputStream in =
+                EncoderConfig.class.getResourceAsStream(DEFAULT_BUNDLED_CONFIG_FILE)) {
+            if (in == null) {
+                LOGGER.error("Bundled config resource not found: {}", DEFAULT_BUNDLED_CONFIG_FILE);
+                return new Data(List.of(), Data.DEFAULT_DIVIDER_LOCATION);
             }
+            return loadConfig(new ZapXmlConfiguration(in));
         }
-        return loadConfig(defaultConfig);
     }
 
     private static Path getConfigPath(String configName) {
@@ -114,14 +110,33 @@ public class EncoderConfig {
                 OutputPanelModel panel = new OutputPanelModel();
                 panel.setName(panelName);
                 panel.setProcessorId(script);
+                panel.setSettings(loadSettings(panelConfig));
                 panels.add(panel);
             }
 
             tab.setOutputPanels(panels);
             tabs.add(tab);
         }
-        return new Data(
-                tabs, config.getDouble(DIVIDER_LOCATION_KEY, Data.DEFAULT_DIVIDER_LOCATION));
+        double dividerLocation;
+        try {
+            dividerLocation = config.getDouble(DIVIDER_LOCATION_KEY, Data.DEFAULT_DIVIDER_LOCATION);
+        } catch (ConversionException e) {
+            LOGGER.warn("Invalid divider location in the encoder config, using the default.");
+            dividerLocation = Data.DEFAULT_DIVIDER_LOCATION;
+        }
+        return new Data(tabs, dividerLocation);
+    }
+
+    private static Map<String, String> loadSettings(HierarchicalConfiguration panelConfig) {
+        Map<String, String> settings = new LinkedHashMap<>();
+        for (HierarchicalConfiguration settingConfig : panelConfig.configurationsAt(SETTING_PATH)) {
+            String key = settingConfig.getString(SETTING_KEY_KEY);
+            String value = settingConfig.getString(SETTING_VALUE_KEY);
+            if (key != null && !key.isEmpty() && value != null) {
+                settings.put(key, value);
+            }
+        }
+        return settings;
     }
 
     public static void saveConfig(Data data) throws ConfigurationException, IOException {
@@ -142,6 +157,12 @@ public class EncoderConfig {
                 config.setProperty(elementPanelKey + OUTPUT_PANEL_NAME_KEY, panel.getName());
                 config.setProperty(
                         elementPanelKey + OUTPUT_PANEL_SCRIPT_KEY, panel.getProcessorId());
+                int s = 0;
+                for (Map.Entry<String, String> setting : panel.getSettings().entrySet()) {
+                    String settingKey = elementPanelKey + SETTING_PATH + "(" + s++ + ").";
+                    config.setProperty(settingKey + SETTING_KEY_KEY, setting.getKey());
+                    config.setProperty(settingKey + SETTING_VALUE_KEY, setting.getValue());
+                }
             }
         }
         config.setProperty(DIVIDER_LOCATION_KEY, data.getDividerLocation());
@@ -150,7 +171,11 @@ public class EncoderConfig {
         config.save(file.toFile());
     }
 
-    /** Holder for encoder config: tab layout and divider position. */
+    /**
+     * Holder for encoder config: tab layout (including each output panel's settings) and divider
+     * position. Tabs are copied on the way in and out, so callers never share mutable models with
+     * the config.
+     */
     public static final class Data {
         /** Default proportion (0.0–1.0) for the input area in the main dialog. */
         public static final double DEFAULT_DIVIDER_LOCATION = 0.2;
@@ -172,7 +197,7 @@ public class EncoderConfig {
                         e);
             }
             if (fromDefault != null) {
-                this.tabs = new ArrayList<>(fromDefault.getTabs());
+                this.tabs = fromDefault.getTabs();
                 this.dividerLocation = fromDefault.getDividerLocation();
             } else {
                 this.tabs = new ArrayList<>();
@@ -185,7 +210,7 @@ public class EncoderConfig {
          * used.
          */
         public Data(List<TabModel> tabs, double dividerLocation) {
-            this.tabs = new ArrayList<>(tabs);
+            this.tabs = copyOf(tabs);
             this.dividerLocation =
                     dividerLocation >= 0.0 && dividerLocation <= 1.0
                             ? dividerLocation
@@ -193,7 +218,15 @@ public class EncoderConfig {
         }
 
         public List<TabModel> getTabs() {
-            return new ArrayList<>(tabs);
+            return copyOf(tabs);
+        }
+
+        private static List<TabModel> copyOf(List<TabModel> tabs) {
+            List<TabModel> copy = new ArrayList<>();
+            for (TabModel tab : tabs) {
+                copy.add(tab.copy());
+            }
+            return copy;
         }
 
         public double getDividerLocation() {

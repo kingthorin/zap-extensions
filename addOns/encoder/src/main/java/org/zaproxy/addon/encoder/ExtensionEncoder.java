@@ -35,6 +35,7 @@ import org.parosproxy.paros.extension.Extension;
 import org.parosproxy.paros.extension.ExtensionAdaptor;
 import org.parosproxy.paros.extension.ExtensionHook;
 import org.parosproxy.paros.view.View;
+import org.zaproxy.addon.encoder.processors.EncodeDecodeProcessors;
 import org.zaproxy.zap.extension.keyboard.ExtensionKeyboard;
 import org.zaproxy.zap.extension.script.ExtensionScript;
 import org.zaproxy.zap.extension.script.ScriptType;
@@ -65,6 +66,7 @@ public class ExtensionEncoder extends ExtensionAdaptor {
     private PopupEncoderDeleteOutputPanelMenu popupDeleteOutputMenu;
     private PopupReplaceInputMenu popupReplaceInputMenu;
     private EncodeDecodeOptionsPanel optionsPanel;
+    private final OutputToolbarRegistry toolbarRegistry = new OutputToolbarRegistry();
     private EncodeDecodeOptions options;
 
     public ExtensionEncoder() {
@@ -116,11 +118,33 @@ public class ExtensionEncoder extends ExtensionAdaptor {
             extensionHook.getHookView().addOptionPanel(getOptionsPanel());
             extensionHook.addOptionsParamSet(getOptions());
 
+            registerBuiltInToolbars();
+
             extensionHook.addOptionsChangedListener(getEncodeDecodeDialog());
         }
 
         ExtensionScript extScript = getExtensionScript();
         extScript.registerScriptType(getEncoderScriptType());
+    }
+
+    private void registerBuiltInToolbars() {
+        OutputToolbarProvider base64 = new Base64ToolbarProvider();
+        toolbarRegistry.register(EncodeDecodeProcessors.PREDEFINED_PREFIX + "base64encode", base64);
+        toolbarRegistry.register(EncodeDecodeProcessors.PREDEFINED_PREFIX + "base64decode", base64);
+        OutputToolbarProvider hash = new HashToolbarProvider();
+        for (String id : List.of("md5hash", "sha1hash", "sha256hash")) {
+            toolbarRegistry.register(EncodeDecodeProcessors.PREDEFINED_PREFIX + id, hash);
+        }
+    }
+
+    /**
+     * Gets the registry through which other add-ons can contribute toolbars to output panels.
+     *
+     * @return the registry, never {@code null}.
+     * @since 1.10.0
+     */
+    public OutputToolbarRegistry getToolbarRegistry() {
+        return toolbarRegistry;
     }
 
     private ZapMenuItem getToolsMenuItemEncoder() {
@@ -175,7 +199,7 @@ public class ExtensionEncoder extends ExtensionAdaptor {
                 LOGGER.error("Can not load Encoder Config");
                 configData = new EncoderConfig.Data();
             }
-            encodeDecodeDialog = new EncodeDecodeDialog(configData);
+            encodeDecodeDialog = new EncodeDecodeDialog(configData, toolbarRegistry);
         }
         return encodeDecodeDialog;
     }
@@ -204,6 +228,7 @@ public class ExtensionEncoder extends ExtensionAdaptor {
         super.unload();
         ExtensionScript extScript = getExtensionScript();
         extScript.removeScriptType(getEncoderScriptType());
+        toolbarRegistry.clear();
 
         if (encodeDecodeDialog != null) {
             encodeDecodeDialog.dispose();

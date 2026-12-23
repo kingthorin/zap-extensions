@@ -25,6 +25,7 @@ import static org.hamcrest.Matchers.is;
 import static org.mockito.BDDMockito.given;
 
 import org.junit.jupiter.api.Test;
+import org.zaproxy.addon.encoder.OutputPanelModel;
 import org.zaproxy.addon.encoder.processors.EncodeDecodeResult;
 
 class Base64EncoderUnitTest extends ProcessorTests<Base64Encoder> {
@@ -68,6 +69,23 @@ class Base64EncoderUnitTest extends ProcessorTests<Base64Encoder> {
         given(options.isBase64DoBreakLines()).willReturn(false);
         // When
         EncodeDecodeResult result = processor.process(EIGHTY_CHARS_LOREM);
+        // Then
+        assertThat(result.hasError(), is(equalTo(false)));
+        assertThat(
+                result.getResult(),
+                is(
+                        equalTo(
+                                "TG9yZW0gaXBzdW0gZG9sb3Igc2l0IGFtZXQsIGNvbnNlY3RldHVyIGFkaXBpc2NpbmcgZWxpdC4gTnVsbGFtIHRyaXN0aXF1ZSBtb3JiaS4=")));
+    }
+
+    @Test
+    void shouldUseSettingsCharsetAndBreakLinesWhenSettingsProvided() throws Exception {
+        // Given
+        OutputPanelModel settings = new OutputPanelModel();
+        settings.set(PredefinedSettings.KEY_BASE64_CHARSET, "UTF-8");
+        settings.set(PredefinedSettings.KEY_BASE64_BREAK_LINES, false);
+        // When
+        EncodeDecodeResult result = processor.process(EIGHTY_CHARS_LOREM, settings);
         // Then
         assertThat(result.hasError(), is(equalTo(false)));
         assertThat(

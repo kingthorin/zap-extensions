@@ -24,6 +24,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 
 import org.junit.jupiter.api.Test;
+import org.zaproxy.addon.encoder.OutputPanelModel;
 import org.zaproxy.addon.encoder.processors.EncodeDecodeResult;
 
 class Base64DecoderUnitTest extends ProcessorTests<Base64Decoder> {
@@ -77,5 +78,17 @@ class Base64DecoderUnitTest extends ProcessorTests<Base64Decoder> {
         // Then
         assertThat(result.hasError(), is(equalTo(false)));
         assertThat(result.getResult(), is(equalTo(EIGHTY_CHARS_LOREM)));
+    }
+
+    @Test
+    void shouldUseSettingsCharsetWhenSettingsProvided() throws Exception {
+        // Given
+        OutputPanelModel settings = new OutputPanelModel();
+        settings.set(PredefinedSettings.KEY_BASE64_CHARSET, "UTF-8");
+        // When
+        EncodeDecodeResult result = processor.process("YWRtaW4=", settings);
+        // Then
+        assertThat(result.hasError(), is(equalTo(false)));
+        assertThat(result.getResult(), is(equalTo("admin")));
     }
 }

@@ -45,4 +45,14 @@ public class TabModel {
     public void setOutputPanels(List<OutputPanelModel> outputPanels) {
         this.outputPanels = outputPanels;
     }
+
+    /** Returns an independent copy, including copies of the output panels. */
+    TabModel copy() {
+        TabModel copy = new TabModel();
+        copy.name = name;
+        for (OutputPanelModel panel : outputPanels) {
+            copy.outputPanels.add(panel.copy());
+        }
+        return copy;
+    }
 }

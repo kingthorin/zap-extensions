@@ -20,10 +20,9 @@
 package org.zaproxy.addon.encoder.processors.predefined;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.util.Base64;
-import org.parosproxy.paros.control.Control;
-import org.zaproxy.addon.encoder.EncodeDecodeOptions;
-import org.zaproxy.addon.encoder.ExtensionEncoder;
+import org.zaproxy.addon.encoder.OutputSettings;
 
 public class Base64Decoder extends DefaultEncodeDecodeProcessor {
 
@@ -31,12 +30,13 @@ public class Base64Decoder extends DefaultEncodeDecodeProcessor {
 
     @Override
     protected String processInternal(String value) throws IOException {
-        EncodeDecodeOptions encDecOpts =
-                Control.getSingleton()
-                        .getExtensionLoader()
-                        .getExtension(ExtensionEncoder.class)
-                        .getOptions();
-        return new String(Base64.getMimeDecoder().decode(value), encDecOpts.getBase64Charset());
+        return processInternal(value, null);
+    }
+
+    @Override
+    protected String processInternal(String value, OutputSettings settings) throws IOException {
+        Charset charset = Charset.forName(PredefinedSettings.base64Charset(settings));
+        return new String(Base64.getMimeDecoder().decode(value), charset);
     }
 
     public static Base64Decoder getSingleton() {

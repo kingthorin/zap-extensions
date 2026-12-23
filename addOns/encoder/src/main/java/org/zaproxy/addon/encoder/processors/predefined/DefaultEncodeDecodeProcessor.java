@@ -19,6 +19,10 @@
  */
 package org.zaproxy.addon.encoder.processors.predefined;
 
+import org.parosproxy.paros.control.Control;
+import org.zaproxy.addon.encoder.EncodeDecodeOptions;
+import org.zaproxy.addon.encoder.ExtensionEncoder;
+import org.zaproxy.addon.encoder.OutputSettings;
 import org.zaproxy.addon.encoder.processors.EncodeDecodeProcessor;
 import org.zaproxy.addon.encoder.processors.EncodeDecodeResult;
 
@@ -26,9 +30,13 @@ public abstract class DefaultEncodeDecodeProcessor implements EncodeDecodeProces
 
     @Override
     public EncodeDecodeResult process(String value) {
+        return process(value, null);
+    }
+
+    @Override
+    public EncodeDecodeResult process(String value, OutputSettings settings) {
         try {
-            String result = processInternal(value);
-            return new EncodeDecodeResult(result);
+            return new EncodeDecodeResult(processInternal(value, settings));
         } catch (Exception e) {
             return EncodeDecodeResult.withError(
                     e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -36,4 +44,19 @@ public abstract class DefaultEncodeDecodeProcessor implements EncodeDecodeProces
     }
 
     protected abstract String processInternal(String value) throws Exception;
+
+    /**
+     * Processes the value with the settings of the output panel, the default implementation ignores
+     * them.
+     */
+    protected String processInternal(String value, OutputSettings settings) throws Exception {
+        return processInternal(value);
+    }
+
+    protected static EncodeDecodeOptions getOptions() {
+        return Control.getSingleton()
+                .getExtensionLoader()
+                .getExtension(ExtensionEncoder.class)
+                .getOptions();
+    }
 }

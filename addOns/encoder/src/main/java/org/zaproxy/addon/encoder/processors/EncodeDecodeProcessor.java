@@ -19,6 +19,23 @@
  */
 package org.zaproxy.addon.encoder.processors;
 
+import org.zaproxy.addon.encoder.OutputSettings;
+
 public interface EncodeDecodeProcessor {
     EncodeDecodeResult process(String value) throws Exception;
+
+    /**
+     * Processes the value with the settings of the output panel.
+     *
+     * <p>The default implementation ignores the settings and delegates to {@link #process(String)}.
+     *
+     * @param value the value to process.
+     * @param settings the settings of the output panel, or {@code null} if there are none.
+     * @return the result.
+     * @throws Exception if an error occurred while processing.
+     * @since 1.10.0
+     */
+    default EncodeDecodeResult process(String value, OutputSettings settings) throws Exception {
+        return process(value);
+    }
 }

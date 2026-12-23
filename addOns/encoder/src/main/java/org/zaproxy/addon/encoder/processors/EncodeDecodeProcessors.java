@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.parosproxy.paros.Constant;
 import org.zaproxy.addon.encoder.ExtensionEncoder;
+import org.zaproxy.addon.encoder.OutputSettings;
 import org.zaproxy.addon.encoder.processors.predefined.Base64Decoder;
 import org.zaproxy.addon.encoder.processors.predefined.Base64Encoder;
 import org.zaproxy.addon.encoder.processors.predefined.Base64UrlDecoder;
@@ -170,9 +171,20 @@ public class EncodeDecodeProcessors {
         return null;
     }
 
-    public EncodeDecodeResult process(String processorId, String value) throws Exception {
+    /**
+     * Processes the value with the given processor.
+     *
+     * @param processorId the ID of the processor.
+     * @param value the value to process.
+     * @param settings the settings of the output panel, or {@code null} if there are none.
+     * @return the result.
+     * @throws Exception if an error occurred while processing.
+     * @since 1.10.0
+     */
+    public EncodeDecodeResult process(String processorId, String value, OutputSettings settings)
+            throws Exception {
         EncodeDecodeProcessorItem processor = findProcessorItemById(processorId);
-        return processor.getProcessor().process(value);
+        return processor.getProcessor().process(value, settings);
     }
 
     public static List<EncodeDecodeProcessorItem> getPredefinedProcessors() {

@@ -22,6 +22,7 @@ package org.zaproxy.addon.encoder;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -32,11 +33,13 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -74,13 +77,23 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
     private static final long serialVersionUID = 1L;
     private static final Logger LOGGER = LogManager.getLogger(EncodeDecodeDialog.class);
     private final EncodeDecodeProcessors encodeDecodeProcessors;
+    private final OutputToolbarRegistry toolbarRegistry;
+
+    /**
+     * The state of each output panel, by its model. Everything that must follow a panel through its
+     * lifecycle is kept here, so there is nothing to keep in step with the tabs by index.
+     */
+    private final Map<OutputPanelModel, OutputPanelState> outputPanelStates = new LinkedHashMap<>();
+
+    private final Runnable toolbarsChangedListener =
+            () -> SwingUtilities.invokeLater(this::rebuildToolbars);
+
     private JTabbedPane mainTabbedPane = null;
     private JPanel mainPanel = null;
     private JToolBar panelToolbar = null;
     private List<TabModel> tabs = new ArrayList<>();
     private ZapTextArea inputField = null;
     private JButton helpButton;
-    private JButton optionsButton;
     private JButton addTabButton;
     private JButton addOutputButton;
     private AddEncodeDecodeTabDialog addTabDialog;
@@ -88,15 +101,21 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
     private JButton deleteSelectedTabButton;
     private int globalOutputPanelIndex;
     private JButton resetButton;
+    private JButton optionsButton;
     private JSplitPane inputOutputSplitPane = null;
     private final double initialDividerLocation;
+    private EncoderConfig.Data configData;
 
-    public EncodeDecodeDialog(EncoderConfig.Data configData) {
+    public EncodeDecodeDialog(
+            EncoderConfig.Data configData, OutputToolbarRegistry toolbarRegistry) {
         super();
+        this.configData = configData;
+        this.toolbarRegistry = toolbarRegistry;
         this.initialDividerLocation = configData.getDividerLocation();
         encodeDecodeProcessors = new EncodeDecodeProcessors();
         init();
         setTabs(configData.getTabs());
+        toolbarRegistry.addChangeListener(toolbarsChangedListener);
 
         addWindowListener(
                 new WindowAdapter() {
@@ -120,6 +139,8 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
 
     public void setTabs(List<TabModel> tabModels) {
         getMainTabbedPane().removeAll();
+        tabs.clear();
+        outputPanelStates.clear();
 
         for (TabModel tabModel : tabModels) {
             List<OutputPanelModel> outputPanels = tabModel.getOutputPanels();
@@ -147,21 +168,12 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
     }
 
     private void resetTabs() {
-        tabs = new ArrayList<>();
-
-        List<TabModel> defaultTabModels = new ArrayList<>();
         try {
-            defaultTabModels.addAll(EncoderConfig.loadDefaultConfig().getTabs());
+            configData = EncoderConfig.loadDefaultConfig();
+            setTabs(configData.getTabs());
+            EncoderConfig.saveConfig(configData);
         } catch (ConfigurationException | IOException e) {
-            LOGGER.warn("There was a problem loading the default encoder config.", e);
-        }
-
-        setTabs(defaultTabModels);
-
-        try {
-            EncoderConfig.saveConfig(new EncoderConfig.Data(tabs, getDividerProportion()));
-        } catch (ConfigurationException | IOException e) {
-            LOGGER.warn("There was a problem saving the encoder config.", e);
+            LOGGER.warn("There was a problem resetting the encoder config.", e);
         }
     }
 
@@ -254,11 +266,12 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         return resetButton;
     }
 
-    private void deleteSelectedTab() {
+    void deleteSelectedTab() {
         int selectedIndex = getMainTabbedPane().getSelectedIndex();
         if (selectedIndex != -1) {
             getMainTabbedPane().remove(selectedIndex);
-            tabs.remove(selectedIndex);
+            TabModel removed = tabs.remove(selectedIndex);
+            removed.getOutputPanels().forEach(outputPanelStates::remove);
             updatePanelState();
         }
     }
@@ -356,21 +369,29 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
     private void addOutputPanelToCurrentTab() {
         OutputPanelModel outputPanelModel = showAddOutputDialogue();
         if (outputPanelModel != null) {
-            int tabIndex = getMainTabbedPane().getSelectedIndex();
-            addOutputPanel(outputPanelModel, tabIndex);
-            SwingUtilities.invokeLater(() -> mainPanel.repaint());
+            addOutputPanelToSelectedTab(outputPanelModel);
         }
+    }
+
+    void addOutputPanelToSelectedTab(OutputPanelModel outputPanelModel) {
+        addOutputPanel(outputPanelModel, getMainTabbedPane().getSelectedIndex());
+        SwingUtilities.invokeLater(() -> mainPanel.repaint());
     }
 
     private void addOutputPanel(OutputPanelModel outputPanelModel, int tabIndex) {
         Component component = getMainTabbedPane().getComponentAt(tabIndex);
         if (component instanceof JPanel) {
-            JPanel parentPanel = (JPanel) component;
-            TabModel foundTab = getTabByIndex(tabIndex);
-            foundTab.getOutputPanels().add(outputPanelModel);
-            ZapTextArea outputField = newField(false);
-            addField(parentPanel, outputField, createOutputPanelTitle(outputPanelModel));
-            updateEncodeDecodeField(outputField, outputPanelModel);
+            getTabByIndex(tabIndex).getOutputPanels().add(outputPanelModel);
+
+            OutputPanelState state =
+                    new OutputPanelState(
+                            outputPanelModel,
+                            newField(false),
+                            createOutputPanelTitle(outputPanelModel));
+            outputPanelStates.put(outputPanelModel, state);
+            state.rebuildToolbars();
+            addField((JPanel) component, state.wrapper);
+            updateEncodeDecodeField(state);
         }
     }
 
@@ -387,39 +408,28 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         return outputPanelModel.getName() + " (" + processorId + ")";
     }
 
-    private int getIndex(TabModel tabModel, OutputPanelModel outputPanelModel) {
-        return tabModel.getOutputPanels().indexOf(outputPanelModel);
-    }
-
     public void deleteOutputPanel(JTextComponent toDelete) {
-        OutputPanelPosition outputPanelPos = findOutputPanel(toDelete);
-        if (outputPanelPos == null) {
+        OutputPanelState state = findOutputPanelState(toDelete);
+        if (state == null) {
             LOGGER.warn("component for delete not found");
             return;
         }
 
-        Component tab = getMainTabbedPane().getComponentAt(outputPanelPos.getTabIndex());
-        if (tab instanceof JPanel) {
-            JPanel parentPanel = (JPanel) tab;
-            parentPanel.remove(outputPanelPos.getOutputPanelIndex());
-            getTabByIndex(outputPanelPos.getTabIndex())
-                    .getOutputPanels()
-                    .remove(outputPanelPos.getOutputPanelIndex());
-            SwingUtilities.invokeLater(() -> mainPanel.repaint());
+        outputPanelStates.remove(state.model);
+        for (TabModel tab : tabs) {
+            tab.getOutputPanels().remove(state.model);
         }
+        Container parent = state.wrapper.getParent();
+        if (parent != null) {
+            parent.remove(state.wrapper);
+        }
+        SwingUtilities.invokeLater(() -> mainPanel.repaint());
     }
 
-    private OutputPanelPosition findOutputPanel(JTextComponent searched) {
-        for (int i = 0; i < getMainTabbedPane().getTabCount(); i++) {
-            Component tab = getMainTabbedPane().getComponentAt(i);
-            if (tab instanceof JPanel) {
-                JPanel parentPanel = (JPanel) tab;
-                for (int j = 0; j < parentPanel.getComponentCount(); j++) {
-                    Component outputPanel = parentPanel.getComponent(j);
-                    if (outputPanel.equals(searched.getParent().getParent())) {
-                        return new OutputPanelPosition(i, j);
-                    }
-                }
+    private OutputPanelState findOutputPanelState(JTextComponent field) {
+        for (OutputPanelState state : outputPanelStates.values()) {
+            if (state.field == field) {
+                return state;
             }
         }
         return null;
@@ -449,7 +459,7 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         return null;
     }
 
-    private void addField(JPanel parent, JComponent c, String title) {
+    private void addField(JPanel parent, JPanel wrapper) {
         final GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.gridy = globalOutputPanelIndex++;
@@ -459,18 +469,18 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         gbc.weightx = 0.5D;
         gbc.weighty = 0.5D;
 
-        final JScrollPane jsp = new JScrollPane();
-        jsp.setViewportView(c);
-        jsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        jsp.setBorder(
-                BorderFactory.createTitledBorder(
-                        null,
-                        title,
-                        TitledBorder.DEFAULT_JUSTIFICATION,
-                        TitledBorder.DEFAULT_POSITION,
-                        FontUtils.getFont(FontUtils.Size.standard)));
+        parent.add(wrapper, gbc);
+    }
 
-        parent.add(jsp, gbc);
+    /** Recreates the toolbars of all output panels, the registered providers changed. */
+    private void rebuildToolbars() {
+        outputPanelStates.values().forEach(OutputPanelState::rebuildToolbars);
+    }
+
+    @Override
+    public void dispose() {
+        toolbarRegistry.removeChangeListener(toolbarsChangedListener);
+        super.dispose();
     }
 
     private JTabbedPane getMainTabbedPane() {
@@ -514,7 +524,6 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
             inputOutputSplitPane.setResizeWeight(initialDividerLocation);
             inputOutputSplitPane.setDividerLocation(initialDividerLocation);
             inputOutputSplitPane.setOneTouchExpandable(true);
-
             mainPanel.add(inputOutputSplitPane, BorderLayout.CENTER);
         }
         return mainPanel;
@@ -587,41 +596,17 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         this.updateEncodeDecodeFields();
     }
 
-    private ZapTextArea findZapTextArea(OutputPanelPosition position) {
-        Component currentTab = getMainTabbedPane().getComponentAt(position.getTabIndex());
-        if (currentTab instanceof JPanel) {
-            JPanel tabPanel = (JPanel) currentTab;
-            Component component = tabPanel.getComponent(position.getOutputPanelIndex());
-            if (component instanceof JScrollPane) {
-                JScrollPane scrollPane = (JScrollPane) component;
-                Component view = scrollPane.getViewport().getView();
-                if (view instanceof ZapTextArea) {
-                    return (ZapTextArea) view;
-                }
-            }
-        }
-        return null;
-    }
-
     private void updateEncodeDecodeFields() {
-        for (TabModel tab : tabs) {
-            for (OutputPanelModel outputPanel : tab.getOutputPanels()) {
-                ZapTextArea zapTextArea =
-                        findZapTextArea(
-                                new OutputPanelPosition(getIndex(tab), getIndex(tab, outputPanel)));
-                if (zapTextArea != null) {
-                    updateEncodeDecodeField(zapTextArea, outputPanel);
-                }
-            }
-        }
+        new ArrayList<>(outputPanelStates.values()).forEach(this::updateEncodeDecodeField);
     }
 
-    private boolean updateEncodeDecodeField(ZapTextArea zapTextArea, OutputPanelModel outputPanel) {
+    private boolean updateEncodeDecodeField(OutputPanelState state) {
+        ZapTextArea zapTextArea = state.field;
         EncodeDecodeResult result;
         try {
             result =
                     encodeDecodeProcessors.process(
-                            outputPanel.getProcessorId(), getInputField().getText());
+                            state.model.getProcessorId(), getInputField().getText(), state.model);
         } catch (Exception e) {
             zapTextArea.setText(e.getMessage());
             zapTextArea.setBorder(BorderFactory.createLineBorder(Color.RED));
@@ -650,9 +635,10 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         return true;
     }
 
-    private void saveSetting() {
+    void saveSetting() {
         try {
-            EncoderConfig.saveConfig(new EncoderConfig.Data(tabs, getDividerProportion()));
+            configData = new EncoderConfig.Data(tabs, getDividerProportion());
+            EncoderConfig.saveConfig(configData);
         } catch (Exception e) {
             LOGGER.error("Can not store Encoder Config", e);
         }
@@ -671,17 +657,9 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
 
     @Override
     public void optionsChanged(OptionsParam optionsParam) {
+        // The global options are the defaults shown by the toolbars of panels without overrides.
+        rebuildToolbars();
         updateEncodeDecodeFields();
-    }
-
-    private JButton getHelpButton() {
-        if (helpButton == null) {
-            helpButton = new JButton();
-            helpButton.setIcon(ExtensionHelp.getHelpIcon());
-            helpButton.setToolTipText(Constant.messages.getString("help.dialog.button.tooltip"));
-            helpButton.addActionListener(e -> ExtensionHelp.showHelp("encoder"));
-        }
-        return helpButton;
     }
 
     private JButton getOptionsButton() {
@@ -705,21 +683,56 @@ public class EncodeDecodeDialog extends AbstractFrame implements OptionsChangedL
         return optionsButton;
     }
 
-    private static class OutputPanelPosition {
-        private int tabIndex;
-        private int outputPanelIndex;
+    private JButton getHelpButton() {
+        if (helpButton == null) {
+            helpButton = new JButton();
+            helpButton.setIcon(ExtensionHelp.getHelpIcon());
+            helpButton.setToolTipText(Constant.messages.getString("help.dialog.button.tooltip"));
+            helpButton.addActionListener(e -> ExtensionHelp.showHelp("encoder"));
+        }
+        return helpButton;
+    }
 
-        public OutputPanelPosition(int tabIndex, int outputPanelIndex) {
-            this.tabIndex = tabIndex;
-            this.outputPanelIndex = outputPanelIndex;
+    /** The state of one output panel. */
+    private final class OutputPanelState {
+
+        private final OutputPanelModel model;
+        private final ZapTextArea field;
+        private final JPanel wrapper = new JPanel(new BorderLayout());
+        private final JPanel toolbars = new JPanel();
+
+        OutputPanelState(OutputPanelModel model, ZapTextArea field, String title) {
+            this.model = model;
+            this.field = field;
+            toolbars.setLayout(new BoxLayout(toolbars, BoxLayout.Y_AXIS));
+            wrapper.setBorder(
+                    BorderFactory.createTitledBorder(
+                            null,
+                            title,
+                            TitledBorder.DEFAULT_JUSTIFICATION,
+                            TitledBorder.DEFAULT_POSITION,
+                            FontUtils.getFont(FontUtils.Size.standard)));
+            wrapper.add(toolbars, BorderLayout.NORTH);
+            JScrollPane jsp = new JScrollPane();
+            jsp.setViewportView(field);
+            jsp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            wrapper.add(jsp, BorderLayout.CENTER);
         }
 
-        public int getTabIndex() {
-            return tabIndex;
+        void rebuildToolbars() {
+            toolbars.removeAll();
+            toolbarRegistry
+                    .createToolbars(model.getProcessorId(), model, this::settingsChanged)
+                    .forEach(toolbars::add);
+            toolbars.revalidate();
+            toolbars.repaint();
         }
 
-        public int getOutputPanelIndex() {
-            return outputPanelIndex;
+        private void settingsChanged() {
+            if (outputPanelStates.get(model) == this) {
+                updateEncodeDecodeField(this);
+                saveSetting();
+            }
         }
     }
 }

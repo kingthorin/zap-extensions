@@ -20,12 +20,27 @@
 package org.zaproxy.addon.encoder.processors;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.quality.Strictness;
+import org.parosproxy.paros.control.Control;
+import org.parosproxy.paros.extension.ExtensionLoader;
+import org.parosproxy.paros.model.Model;
+import org.zaproxy.addon.encoder.EncodeDecodeOptions;
 import org.zaproxy.addon.encoder.ExtensionEncoder;
+import org.zaproxy.addon.encoder.OutputPanelModel;
+import org.zaproxy.addon.encoder.processors.predefined.PredefinedSettings;
+import org.zaproxy.zap.extension.script.ExtensionScript;
 import org.zaproxy.zap.testutils.TestUtils;
 
 /** Unit test for {@link EncodeDecodeProcessors}. */
@@ -36,6 +51,28 @@ public class EncodeDecodeProcessorsUnitTest extends TestUtils {
         mockMessages(new ExtensionEncoder());
     }
 
+    @BeforeEach
+    void setUpControl() {
+        ExtensionLoader extensionLoader =
+                mock(ExtensionLoader.class, withSettings().strictness(Strictness.LENIENT));
+        ExtensionEncoder extEnc =
+                mock(ExtensionEncoder.class, withSettings().strictness(Strictness.LENIENT));
+        ExtensionScript extensionScript =
+                mock(ExtensionScript.class, withSettings().strictness(Strictness.LENIENT));
+        given(extensionLoader.getExtension(ExtensionEncoder.class)).willReturn(extEnc);
+        given(extensionLoader.getExtension(ExtensionScript.class)).willReturn(extensionScript);
+        given(extensionScript.getScripts(ExtensionEncoder.SCRIPT_TYPE_ENCODE_DECODE))
+                .willReturn(Collections.emptyList());
+        Control.initSingletonForTesting(mock(Model.class), extensionLoader);
+        EncodeDecodeOptions options =
+                mock(EncodeDecodeOptions.class, withSettings().strictness(Strictness.LENIENT));
+        given(extEnc.getOptions()).willReturn(options);
+        given(options.getBase64Charset()).willReturn(EncodeDecodeOptions.DEFAULT_CHARSET);
+        given(options.isBase64DoBreakLines())
+                .willReturn(EncodeDecodeOptions.DEFAULT_DO_BREAK_LINES);
+        given(options.isHashersLowerCase()).willReturn(EncodeDecodeOptions.DEFAULT_DO_LOWERCASE);
+    }
+
     @Test
     void shouldLoadPredefinedProcessors() {
         // Given / When
@@ -43,5 +80,31 @@ public class EncodeDecodeProcessorsUnitTest extends TestUtils {
                 EncodeDecodeProcessors.getPredefinedProcessors();
         // Then
         assertThat(processors, hasSize(31));
+    }
+
+    @Test
+    void shouldForwardSettingsToProcessorWhenProcess() throws Exception {
+        // Given
+        EncodeDecodeProcessors processors = new EncodeDecodeProcessors();
+        String processorId = EncodeDecodeProcessors.PREDEFINED_PREFIX + "md5hash";
+        OutputPanelModel settings = new OutputPanelModel();
+        settings.set(PredefinedSettings.KEY_HASHERS_LOWERCASE, true);
+        // When
+        EncodeDecodeResult result = processors.process(processorId, "admin", settings);
+        // Then
+        assertThat(result.hasError(), is(equalTo(false)));
+        assertThat(result.getResult(), is(equalTo("21232f297a57a5a743894a0e4a801fc3")));
+    }
+
+    @Test
+    void shouldUseGlobalOptionsWhenProcessWithNullSettings() throws Exception {
+        // Given
+        EncodeDecodeProcessors processors = new EncodeDecodeProcessors();
+        String processorId = EncodeDecodeProcessors.PREDEFINED_PREFIX + "base64encode";
+        // When
+        EncodeDecodeResult result = processors.process(processorId, "admin", null);
+        // Then
+        assertThat(result.hasError(), is(equalTo(false)));
+        assertThat(result.getResult(), is(equalTo("YWRtaW4=")));
     }
 }
