@@ -37,6 +37,7 @@ import org.zaproxy.zap.utils.ResettableAutoCloseableIterator;
 import org.zaproxy.zap.view.messagelocation.AbstractMessageLocationsPanel;
 import org.zaproxy.zap.view.messagelocation.MessageLocationHighlight;
 import org.zaproxy.zap.view.messagelocation.MessageLocationsTableModel;
+import org.zaproxy.zap.view.messagelocation.TextMessageLocationHighlight;
 
 @SuppressWarnings("serial")
 public class FuzzMessageLocationsPanel
@@ -46,6 +47,8 @@ public class FuzzMessageLocationsPanel
     protected static final long serialVersionUID = -7609757285865562636L;
 
     private PayloadGeneratorsContainer payloadGeneratorsUIHandlers;
+
+    private final FuzzMessagePanel fuzzMessagePanel;
 
     private final JButton processorsButton;
     private final JButton payloadsButton;
@@ -58,6 +61,7 @@ public class FuzzMessageLocationsPanel
             PayloadGeneratorsContainer payloadGeneratorsUIHandlers) {
         super(owner, fuzzMessagePanel, new FuzzLocationsTableModel(), false);
 
+        this.fuzzMessagePanel = fuzzMessagePanel;
         this.payloadGeneratorsUIHandlers = payloadGeneratorsUIHandlers;
 
         addButtonSpacer();
@@ -187,6 +191,80 @@ public class FuzzMessageLocationsPanel
             }
         }
         return true;
+    }
+
+    public List<FuzzerDialogState.LocationState> captureLocations() {
+        List<FuzzerDialogState.LocationState> locations = new ArrayList<>();
+        for (FuzzLocationTableEntry entry : getMultipleOptionsModel().getElements()) {
+            locations.add(
+                    new FuzzerDialogState.LocationState(
+                            entry.getLocation(),
+                            copyHighlight(entry.getHighlight()),
+                            copyPayloads(entry.getPayloads()),
+                            copyProcessors(entry.getProcessors())));
+        }
+        return locations;
+    }
+
+    public void restoreLocations(List<FuzzerDialogState.LocationState> locations) {
+        for (FuzzerDialogState.LocationState state : locations) {
+            addMessageLocation(state.location());
+            for (FuzzLocationTableEntry entry : getMultipleOptionsModel().getElements()) {
+                if (entry.getLocation() == state.location()) {
+                    entry.setPayloads(copyPayloads(state.payloads()));
+                    entry.setProcessors(copyProcessors(state.processors()));
+                    restoreHighlight(entry, state);
+                    int row = getModel().getRow(entry);
+                    getMultipleOptionsModel().fireTableRowsUpdated(row, row);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Replaces the highlight created when adding the location with the one saved. */
+    private void restoreHighlight(
+            FuzzLocationTableEntry entry, FuzzerDialogState.LocationState state) {
+        if (state.highlight() == null) {
+            return;
+        }
+        MessageLocationHighlight previousReference = entry.getHighlightReference();
+        if (previousReference != null) {
+            fuzzMessagePanel.removeHighlight(state.location(), previousReference);
+        }
+        MessageLocationHighlight highlight = copyHighlight(state.highlight());
+        entry.setHighlight(highlight);
+        entry.setHighlightReference(fuzzMessagePanel.highlight(state.location(), highlight));
+    }
+
+    /**
+     * Copies the highlight without its reference to the text component, to not keep the dialog
+     * reachable.
+     */
+    private static MessageLocationHighlight copyHighlight(MessageLocationHighlight highlight) {
+        if (highlight instanceof TextMessageLocationHighlight textHighlight) {
+            return new TextMessageLocationHighlight(textHighlight.getColor());
+        }
+        return highlight;
+    }
+
+    private static List<PayloadTableEntry> copyPayloads(List<PayloadTableEntry> payloads) {
+        List<PayloadTableEntry> copy = new ArrayList<>(payloads.size());
+        for (PayloadTableEntry payload : payloads) {
+            PayloadTableEntry payloadCopy = payload.copy();
+            payloadCopy.setPayloadProcessors(copyProcessors(payload.getPayloadProcessors()));
+            copy.add(payloadCopy);
+        }
+        return copy;
+    }
+
+    private static List<PayloadProcessorTableEntry> copyProcessors(
+            List<PayloadProcessorTableEntry> processors) {
+        List<PayloadProcessorTableEntry> copy = new ArrayList<>(processors.size());
+        for (PayloadProcessorTableEntry processor : processors) {
+            copy.add(processor.copy());
+        }
+        return copy;
     }
 
     public List<PayloadGeneratorMessageLocation> getFuzzMessageLocations() {

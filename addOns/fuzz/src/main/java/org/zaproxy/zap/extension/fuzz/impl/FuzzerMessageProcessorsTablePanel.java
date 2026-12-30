@@ -185,6 +185,24 @@ public class FuzzerMessageProcessorsTablePanel<
         return owner;
     }
 
+    public List<FuzzerMessageProcessorTableEntry<T1, T2>> captureState() {
+        List<FuzzerMessageProcessorTableEntry<T1, T2>> entries =
+                new ArrayList<>(getModel().getRowCount());
+        for (FuzzerMessageProcessorTableEntry<T1, T2> entry :
+                getMultipleOptionsModel().getElements()) {
+            entries.add(entry.copy());
+        }
+        return entries;
+    }
+
+    public void restoreState(List<FuzzerMessageProcessorTableEntry<T1, T2>> entries) {
+        getMultipleOptionsModel().clear();
+        for (FuzzerMessageProcessorTableEntry<T1, T2> entry : entries) {
+            getMultipleOptionsModel().addElement(entry.copy());
+        }
+        updateMoveButtons();
+    }
+
     public void reset() {
         getMultipleOptionsModel().clear();
         for (FuzzerMessageProcessorUI<T1, T2> processor :

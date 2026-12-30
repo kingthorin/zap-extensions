@@ -90,4 +90,14 @@ public class HttpFuzzerHandlerOptionsPanel implements FuzzerHandlerOptionsPanel<
     public void reset() {
         followRedirectsCheckBox.setSelected(false);
     }
+
+    @Override
+    public Object captureState() {
+        return followRedirectsCheckBox.isSelected();
+    }
+
+    @Override
+    public void restoreState(Object state) {
+        followRedirectsCheckBox.setSelected((Boolean) state);
+    }
 }

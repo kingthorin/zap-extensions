@@ -31,4 +31,20 @@ public interface FuzzerHandlerOptionsPanel<FO extends FuzzerOptions> {
     FO getOptions(FuzzerOptions baseOptions);
 
     void reset();
+
+    /**
+     * Captures the state of the options, to later restore with {@link #restoreState(Object)}.
+     *
+     * @return the state, or {@code null} if there's nothing to capture.
+     */
+    default Object captureState() {
+        return null;
+    }
+
+    /**
+     * Restores the state previously captured with {@link #captureState()}.
+     *
+     * @param state the state to restore.
+     */
+    default void restoreState(Object state) {}
 }

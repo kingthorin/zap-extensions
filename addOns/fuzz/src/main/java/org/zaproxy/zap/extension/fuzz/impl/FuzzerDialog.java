@@ -300,6 +300,28 @@ public class FuzzerDialog<
         return null;
     }
 
+    /**
+     * Captures the settings entered in this dialog, to later restore in another dialog with {@link
+     * #restoreState(FuzzerDialogState)}.
+     */
+    public FuzzerDialogState<M, FMP> captureState() {
+        return new FuzzerDialogState<>(
+                fuzzLocationsPanel.captureLocations(),
+                optionsPanel.captureState(),
+                fuzzerMessageProcessorsTablePanel == null
+                        ? null
+                        : fuzzerMessageProcessorsTablePanel.captureState());
+    }
+
+    /** Restores the settings previously captured with {@link #captureState()}. */
+    public void restoreState(FuzzerDialogState<M, FMP> state) {
+        fuzzLocationsPanel.restoreLocations(state.getLocations());
+        optionsPanel.restoreState(state.getOptions());
+        if (fuzzerMessageProcessorsTablePanel != null && state.getMessageProcessors() != null) {
+            fuzzerMessageProcessorsTablePanel.restoreState(state.getMessageProcessors());
+        }
+    }
+
     public List<PayloadGeneratorMessageLocation> getFuzzLocations() {
         return fuzzLocations;
     }

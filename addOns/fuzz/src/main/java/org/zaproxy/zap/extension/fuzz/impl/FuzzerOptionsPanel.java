@@ -286,6 +286,31 @@ public class FuzzerOptionsPanel<FO extends FuzzerOptions> extends JPanel {
         return fuzzerHandlerOptions.getOptions(baseOptions);
     }
 
+    public FuzzerDialogState.OptionsState captureState() {
+        return new FuzzerDialogState.OptionsState(
+                defaultThreadsPerFuzzerSpinner.getValue(),
+                retriesOnIOErrorNumberSpinner.getValue().intValue(),
+                maxErrorsAllowedEnabledCheckBox.isSelected(),
+                maxErrorsAllowedNumberSpinner.getValue().intValue(),
+                defaultFuzzDelayInMsSpinner.getValue(),
+                getSelectedStrategy(),
+                fuzzerHandlerOptions.captureState());
+    }
+
+    public void restoreState(FuzzerDialogState.OptionsState state) {
+        defaultThreadsPerFuzzerSpinner.setValue(state.threads());
+        retriesOnIOErrorNumberSpinner.setValue(state.retriesOnIOError());
+        maxErrorsAllowedEnabledCheckBox.setSelected(state.maxErrorsEnabled());
+        maxErrorsAllowedNumberSpinner.setValue(state.maxErrors());
+        defaultFuzzDelayInMsSpinner.setValue(state.delayInMs());
+        if (MessageLocationsReplacementStrategy.CLUSTER_BOMB == state.strategy()) {
+            clusterBombPayloadReplacementStrategyRadioButton.setSelected(true);
+        } else {
+            pitchforkPayloadReplacementStrategyRadioButton.setSelected(true);
+        }
+        fuzzerHandlerOptions.restoreState(state.handlerState());
+    }
+
     public void reset() {
         defaultThreadsPerFuzzerSpinner.setValue(defaultOptions.getThreadCount());
         retriesOnIOErrorNumberSpinner.setValue(defaultOptions.getRetriesOnIOError());

@@ -25,10 +25,13 @@ import java.util.regex.Pattern;
 import javax.swing.ImageIcon;
 import org.parosproxy.paros.Constant;
 import org.parosproxy.paros.control.Control;
+import org.parosproxy.paros.control.Control.Mode;
 import org.parosproxy.paros.extension.Extension;
 import org.parosproxy.paros.extension.ExtensionAdaptor;
 import org.parosproxy.paros.extension.ExtensionHook;
+import org.parosproxy.paros.extension.SessionChangedListener;
 import org.parosproxy.paros.extension.ViewDelegate;
+import org.parosproxy.paros.model.Session;
 import org.parosproxy.paros.network.HttpMessage;
 import org.zaproxy.zap.ZAP;
 import org.zaproxy.zap.extension.anticsrf.ExtensionAntiCSRF;
@@ -130,6 +133,8 @@ public class ExtensionHttpFuzzer extends ExtensionAdaptor {
                 Control.getSingleton().getExtensionLoader().getExtension(ExtensionFuzz.class);
         extensionFuzz.addFuzzerHandler(httpFuzzerHandler);
 
+        extensionHook.addSessionListener(new SavedDialogsSessionListener());
+
         if (hasView()) {
             extensionHook
                     .getHookMenu()
@@ -180,6 +185,8 @@ public class ExtensionHttpFuzzer extends ExtensionAdaptor {
     @Override
     public void unload() {
         super.unload();
+
+        httpFuzzerHandler.clearSavedDialogs();
 
         if (httpFuzzerSearcher != null) {
             ExtensionSearch extensionSearch =
@@ -267,5 +274,23 @@ public class ExtensionHttpFuzzer extends ExtensionAdaptor {
             }
             return results;
         }
+    }
+
+    /** Forgets the saved fuzzer dialogs when the session is about to change. */
+    private class SavedDialogsSessionListener implements SessionChangedListener {
+
+        @Override
+        public void sessionAboutToChange(Session session) {
+            httpFuzzerHandler.clearSavedDialogs();
+        }
+
+        @Override
+        public void sessionChanged(Session session) {}
+
+        @Override
+        public void sessionScopeChanged(Session session) {}
+
+        @Override
+        public void sessionModeChanged(Mode mode) {}
     }
 }

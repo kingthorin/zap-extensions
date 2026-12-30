@@ -23,14 +23,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.parosproxy.paros.Constant;
 import org.parosproxy.paros.network.HttpMessage;
+import org.parosproxy.paros.network.HttpRequestHeader;
 import org.parosproxy.paros.view.View;
 import org.zaproxy.zap.extension.fuzz.FuzzerHandler;
 import org.zaproxy.zap.extension.fuzz.FuzzerOptions;
 import org.zaproxy.zap.extension.fuzz.httpfuzzer.ui.HttpFuzzResultsContentPanel;
 import org.zaproxy.zap.extension.fuzz.httpfuzzer.ui.HttpMessageSelectorPanel;
 import org.zaproxy.zap.extension.fuzz.impl.FuzzerDialog;
+import org.zaproxy.zap.extension.fuzz.impl.FuzzerDialogState;
 import org.zaproxy.zap.extension.fuzz.messagelocations.MessageLocationReplacement;
 import org.zaproxy.zap.extension.fuzz.messagelocations.MessageLocationReplacementGenerator;
 import org.zaproxy.zap.extension.fuzz.messagelocations.MessageLocationReplacer;
@@ -40,6 +44,7 @@ import org.zaproxy.zap.extension.fuzz.messagelocations.MultipleMessageLocationsC
 import org.zaproxy.zap.extension.fuzz.messagelocations.MultipleMessageLocationsPitchforkReplacer;
 import org.zaproxy.zap.extension.fuzz.messagelocations.MultipleMessageLocationsReplacer;
 import org.zaproxy.zap.extension.fuzz.payloads.PayloadGeneratorMessageLocation;
+import org.zaproxy.zap.model.MessageLocation;
 import org.zaproxy.zap.view.messagecontainer.MessageContainer;
 import org.zaproxy.zap.view.messagecontainer.SelectableContentMessageContainer;
 import org.zaproxy.zap.view.messagecontainer.http.HttpMessageContainer;
@@ -48,7 +53,14 @@ import org.zaproxy.zap.view.messagecontainer.http.SingleHttpMessageContainer;
 
 public class HttpFuzzerHandler implements FuzzerHandler<HttpMessage, HttpFuzzer> {
 
+    private static final Logger LOGGER = LogManager.getLogger(HttpFuzzerHandler.class);
+
+    /** The maximum number of requests for which the dialog settings are kept. */
+    private static final int MAX_SAVED_DIALOGS = 50;
+
     private HttpFuzzResultsContentPanel httpFuzzResultsContentPanel;
+
+    private final LruCache<SavedDialog> savedDialogs = new LruCache<>(MAX_SAVED_DIALOGS);
 
     private final List<HttpFuzzerMessageProcessorUIHandler<HttpFuzzerMessageProcessor, ?>>
             messageProcessors;
@@ -109,22 +121,37 @@ public class HttpFuzzerHandler implements FuzzerHandler<HttpMessage, HttpFuzzer>
             HttpMessage message,
             SelectableContentMessageContainer<HttpMessage> container,
             FuzzerOptions defaultOptions) {
-        FuzzerDialog<HttpMessage, HttpFuzzerOptions, HttpFuzzerMessageProcessor> fuzzDialogue =
-                new FuzzerDialog<>(
-                        View.getSingleton().getMainFrame(),
-                        defaultOptions,
-                        message,
-                        true,
-                        new HttpFuzzerHandlerOptionsPanel(),
-                        new HttpFuzzerMessageProcessorCollection(message, messageProcessors));
+        String key = createDialogKey(message);
+        SavedDialog saved = savedDialogs.get(key);
 
-        if (container != null) {
-            if (fuzzDialogue.setSelectedContainer(container.getName())) {
-                fuzzDialogue.addMessageLocation(container.getSelection());
+        FuzzerDialog<HttpMessage, HttpFuzzerOptions, HttpFuzzerMessageProcessor> fuzzDialogue;
+        if (saved != null) {
+            fuzzDialogue = createDialog(saved.request().cloneRequest(), container, defaultOptions);
+            try {
+                fuzzDialogue.restoreState(saved.state());
+            } catch (RuntimeException e) {
+                LOGGER.warn("Failed to restore the previous fuzzer settings:", e);
+                fuzzDialogue.dispose();
+                saved = null;
+                fuzzDialogue = createDialog(message, container, defaultOptions);
+            }
+        } else {
+            fuzzDialogue = createDialog(message, container, defaultOptions);
+        }
+
+        if (container != null && fuzzDialogue.setSelectedContainer(container.getName())) {
+            MessageLocation selection = container.getSelection();
+            if (!isRestoredLocation(saved, selection)) {
+                fuzzDialogue.addMessageLocation(selection);
             }
         }
 
         fuzzDialogue.setVisible(true);
+        savedDialogs.put(
+                key,
+                new SavedDialog(
+                        ((HttpMessage) fuzzDialogue.getMessage()).cloneRequest(),
+                        fuzzDialogue.captureState()));
         fuzzDialogue.dispose();
 
         return createFuzzer(
@@ -133,6 +160,45 @@ public class HttpFuzzerHandler implements FuzzerHandler<HttpMessage, HttpFuzzer>
                 fuzzDialogue.getFuzzerOptions(),
                 fuzzDialogue.getFuzzerMessageProcessors());
     }
+
+    private FuzzerDialog<HttpMessage, HttpFuzzerOptions, HttpFuzzerMessageProcessor> createDialog(
+            HttpMessage message,
+            SelectableContentMessageContainer<HttpMessage> container,
+            FuzzerOptions defaultOptions) {
+        FuzzerDialog<HttpMessage, HttpFuzzerOptions, HttpFuzzerMessageProcessor> fuzzDialogue =
+                new FuzzerDialog<>(
+                        View.getSingleton().getMainFrame(),
+                        defaultOptions,
+                        message,
+                        true,
+                        new HttpFuzzerHandlerOptionsPanel(),
+                        new HttpFuzzerMessageProcessorCollection(message, messageProcessors));
+        if (container != null) {
+            // Select the view before any location is added, so they are correctly highlighted.
+            fuzzDialogue.setSelectedContainer(container.getName());
+        }
+        return fuzzDialogue;
+    }
+
+    private static boolean isRestoredLocation(SavedDialog saved, MessageLocation selection) {
+        return saved != null
+                && saved.state().getLocations().stream()
+                        .anyMatch(state -> state.location().overlaps(selection));
+    }
+
+    static String createDialogKey(HttpMessage message) {
+        HttpRequestHeader header = message.getRequestHeader();
+        return header.getMethod() + " " + header.getURI();
+    }
+
+    /** Forgets the settings of the dialogs previously shown. */
+    void clearSavedDialogs() {
+        savedDialogs.clear();
+    }
+
+    private record SavedDialog(
+            HttpMessage request,
+            FuzzerDialogState<HttpMessage, HttpFuzzerMessageProcessor> state) {}
 
     @SuppressWarnings("unchecked")
     private HttpFuzzer createFuzzer(
